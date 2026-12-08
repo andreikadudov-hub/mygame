@@ -22,10 +22,12 @@ class Player extends Schema {
     this.mass = START_MASS;
     this.name = "";
     this.hue = 0;
+    this.avatar = ""; // ссылка на картинку кружка
   }
 }
 defineTypes(Player, {
-  x: "number", y: "number", mass: "number", name: "string", hue: "number"
+  x: "number", y: "number", mass: "number",
+  name: "string", hue: "number", avatar: "string"
 });
 
 class Pellet extends Schema {
@@ -59,6 +61,7 @@ class GameRoom extends Room {
   onCreate() {
     this.setState(new GameState());
     this.targets = {}; // куда тянет мышь каждый игрок (локально, не шлём всем)
+    this.names = {};   // имена и аватарки игроков
 
     for (let i = 0; i < PELLET_COUNT; i++) this.spawnPellet();
 
@@ -75,7 +78,8 @@ class GameRoom extends Room {
       if (!this.state.players.has(client.sessionId)) {
         this.spawnPlayer(client.sessionId);
         const p = this.state.players.get(client.sessionId);
-        p.name = (this.names && this.names[client.sessionId]) || "Кружок";
+        p.name = this.names[client.sessionId] || "Кружок";
+        p.avatar = this.names[client.sessionId + "_avatar"] || "";
       }
     });
 
@@ -105,16 +109,28 @@ class GameRoom extends Room {
     player.y = pos.y;
     player.mass = START_MASS;
     player.hue = Math.floor(Math.random() * 360);
+    player.avatar = this.names[sessionId + "_avatar"] || "";
     this.state.players.set(sessionId, player);
     const t = this.randomPoint();
     this.targets[sessionId] = { x: t.x, y: t.y };
   }
 
   onJoin(client, options) {
-    this.names = this.names || {};
     this.names[client.sessionId] = String(options.name || "Кружок").slice(0, 12);
+
+    // Валидация аватарки: только https и не длиннее 300 символов
+    let avatar = String(options.avatar || "");
+    if (avatar.startsWith("https://") && avatar.length <= 300) {
+      this.names[client.sessionId + "_avatar"] = avatar;
+    } else {
+      this.names[client.sessionId + "_avatar"] = "";
+    }
+
     this.spawnPlayer(client.sessionId);
-    this.state.players.get(client.sessionId).name = this.names[client.sessionId];
+    const p = this.state.players.get(client.sessionId);
+    p.name = this.names[client.sessionId];
+    p.avatar = this.names[client.sessionId + "_avatar"];
+
     console.log(`+ ${this.names[client.sessionId]} (${client.sessionId})`);
   }
 
@@ -204,6 +220,8 @@ const gameServer = new ColyseusServer({
 
 gameServer.define("game", GameRoom);
 
+// Порт берём из окружения: так работает Render и другие хостинги,
+// а локально по-прежнему 2567
 const PORT = process.env.PORT || 2567;
 gameServer.listen(PORT, () => {
   console.log(`Сервер запущен на порту ${PORT}`);
