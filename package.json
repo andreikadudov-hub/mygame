@@ -1,0 +1,13 @@
+{
+  "name": "agario-colyseus",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "colyseus": "^0.15.0",
+    "@colyseus/schema": "^2.0.4",
+    "@colyseus/ws-transport": "^0.15.0",
+    "express": "^4.19.2"
+  }
+}
