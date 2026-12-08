@@ -176,7 +176,7 @@ class GameRoom extends Room {
         const d = Math.hypot(p.x - pellet.x, p.y - pellet.y);
         if (d < radiusOf(p.mass) && d < bestDist) { bestDist = d; eater = p; }
       });
-      if (eater) eater.mass += 2;
+      if (eater) eater.mass += 3;
       this.state.pellets.delete(key);
       this.spawnPellet(); // точка возрождается в новом месте
     });
