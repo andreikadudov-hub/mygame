@@ -17,11 +17,13 @@
     }
     .card h1 { margin-bottom: 8px; }
     .card p { color: #9ca3af; margin-bottom: 16px; }
-    #nameInput {
-      display: block; margin: 0 auto 16px; padding: 10px 14px; font-size: 16px;
+    .field {
+      display: block; margin: 0 auto 16px; padding: 10px 14px;
       border-radius: 8px; border: 1px solid #4b5563; background: #111827; color: #f9fafb;
-      text-align: center; width: 220px;
+      text-align: center; width: 240px;
     }
+    #nameInput { font-size: 16px; }
+    #avatarInput { font-size: 13px; color: #9ca3af; }
     button {
       padding: 10px 28px; font-size: 16px; border: none; border-radius: 8px;
       background: #3b82f6; color: white; cursor: pointer;
@@ -36,7 +38,8 @@
     <div class="card">
       <h1 id="overlayTitle">Кружки</h1>
       <p id="overlayText">Введите имя и жмите старт</p>
-      <input id="nameInput" placeholder="Ваше имя" maxlength="12">
+      <input id="nameInput" class="field" placeholder="Ваше имя" maxlength="12">
+      <input id="avatarInput" class="field" placeholder="Ссылка на картинку (необязательно)">
       <button id="playBtn">Играть</button>
       <button id="respawnBtn">Возродиться</button>
     </div>
@@ -47,8 +50,9 @@
   <script>
     const MAP_W = 2000, MAP_H = 2000;
 
+    // Без аргумента: клиент подключается к тому же адресу, откуда открыт сайт.
+    // Локально — ws://localhost:2567, на Render — wss://ваш-сайт.onrender.com
     const client = new Colyseus.Client();
-
     let room = null, myId = null, dead = true, loopStarted = false;
 
     const canvas = document.getElementById("game");
@@ -64,10 +68,12 @@
     const overlayTitle = document.getElementById("overlayTitle");
     const overlayText = document.getElementById("overlayText");
     const nameInput = document.getElementById("nameInput");
+    const avatarInput = document.getElementById("avatarInput");
     const playBtn = document.getElementById("playBtn");
     const respawnBtn = document.getElementById("respawnBtn");
 
     nameInput.value = localStorage.getItem("nickname") || "";
+    avatarInput.value = localStorage.getItem("avatar") || "";
 
     function showOverlay(mode) {
       overlay.style.display = "flex";
@@ -87,9 +93,11 @@
 
     async function startGame() {
       const name = nameInput.value.trim() || "Кружок";
+      const avatarUrl = avatarInput.value.trim();
       localStorage.setItem("nickname", name);
+      localStorage.setItem("avatar", avatarUrl);
       try {
-        room = await client.joinOrCreate("game", { name });
+        room = await client.joinOrCreate("game", { name, avatar: avatarUrl });
       } catch (e) {
         alert("Не удалось подключиться: " + e.message);
         return;
@@ -120,6 +128,18 @@
       const wy = cam.y + (mouse.y - H / 2) / cam.zoom;
       room.send("pointer", { x: wx, y: wy });
     }, 50);
+
+    // --- Аватарки: кэш загруженных картинок ---
+    const avatars = new Map(); // url -> HTMLImageElement
+
+    function getAvatar(url) {
+      if (!url) return null;
+      if (avatars.has(url)) return avatars.get(url);
+      const img = new Image();
+      img.src = url;
+      avatars.set(url, img); // кэшируем сразу, дорисуется когда загрузится
+      return img;
+    }
 
     const display = new Map(); // сглаженные позиции для плавной картинки
     const cam = { x: MAP_W / 2, y: MAP_H / 2, zoom: 1 };
@@ -153,6 +173,41 @@
         draw(st);
       }
       requestAnimationFrame(frame);
+    }
+
+    function drawPlayerBody(st, p, id, d, r) {
+      const img = p.avatar ? getAvatar(p.avatar) : null;
+
+      if (img && img.complete && img.naturalWidth > 0) {
+        // Вырезаем картинку по кругу
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.clip();
+        // cover-масштабирование: заполняем круг целиком, без искажений
+        const scale = (r * 2) / Math.min(img.naturalWidth, img.naturalHeight);
+        const w = img.naturalWidth * scale;
+        const h = img.naturalHeight * scale;
+        ctx.drawImage(img, d.x - w / 2, d.y - h / 2, w, h);
+        ctx.restore();
+
+        // Обводка поверх картинки
+        ctx.strokeStyle = id === myId ? "#ffffff" : `hsl(${p.hue}, 70%, 35%)`;
+        ctx.lineWidth = (id === myId ? 3 : 2) / cam.zoom;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        // Пока картинка не загрузилась или не задана — обычный цветной кружок
+        ctx.fillStyle = `hsl(${p.hue}, 70%, 55%)`;
+        ctx.strokeStyle = id === myId ? "#ffffff" : `hsl(${p.hue}, 70%, 35%)`;
+        ctx.lineWidth = (id === myId ? 3 : 2) / cam.zoom;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
 
     function draw(st) {
@@ -189,13 +244,7 @@
       st.players.forEach((p, id) => {
         const d = display.get(id) || p;
         const r = Math.sqrt(p.mass) * 4;
-        ctx.fillStyle = `hsl(${p.hue}, 70%, 55%)`;
-        ctx.strokeStyle = id === myId ? "#ffffff" : `hsl(${p.hue}, 70%, 35%)`;
-        ctx.lineWidth = (id === myId ? 3 : 2) / cam.zoom;
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        drawPlayerBody(st, p, id, d, r);
 
         ctx.fillStyle = "#fff";
         ctx.font = `${Math.max(12, r / 2.5)}px sans-serif`;
