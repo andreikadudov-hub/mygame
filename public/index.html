@@ -2,11 +2,12 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>Dudov io</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #111827; font-family: sans-serif; }
-    canvas { display: block; }
+    canvas { display: block; touch-action: none; }
     #overlay {
       position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
       background: rgba(0,0,0,0.55);
@@ -64,6 +65,18 @@
     let mouse = { x: innerWidth / 2, y: innerHeight / 2 };
     addEventListener("mousemove", (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
 
+    // --- Мобильное управление: палец задаёт направление ---
+    addEventListener("touchstart", (e) => {
+      const t = e.touches[0];
+      if (t) { mouse.x = t.clientX; mouse.y = t.clientY; }
+    }, { passive: true });
+
+    addEventListener("touchmove", (e) => {
+      const t = e.touches[0];
+      if (t) { mouse.x = t.clientX; mouse.y = t.clientY; }
+      e.preventDefault(); // чтобы страница не скроллилась и не зумилась под пальцем
+    }, { passive: false });
+
     const overlay = document.getElementById("overlay");
     const overlayTitle = document.getElementById("overlayTitle");
     const overlayText = document.getElementById("overlayText");
@@ -120,7 +133,7 @@
     respawnBtn.onclick = () => { if (room) room.send("respawn"); };
     nameInput.addEventListener("keydown", (e) => { if (e.key === "Enter") startGame(); });
 
-    // Отправляем позицию мыши на сервер ~20 раз в секунду
+    // Отправляем позицию мыши/пальца на сервер ~20 раз в секунду
     setInterval(() => {
       if (!room || dead) return;
       if (!room.state.players.has(myId)) return;
